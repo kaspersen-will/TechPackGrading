@@ -20,7 +20,7 @@ Records the measurements taken from factory samples in each sample round (proto,
 
 ### Where the seam is
 
-Each domain owns its own tables. Sample fit review reads specs only through a single "get graded spec for style and size" function and never queries the specs tables directly. That function is where the split into separate services would happen in a later assignment.
+Each service owns its own tables and database. The only data that crosses is the graded spec for one style and size: `samples` calls `GET /styles/{style_id}/spec/{size_label}` on `specs` when a round is recorded, and stores a snapshot of it with the measurements, so recorded rounds never call `specs` again. In `samples`, only `samples/specs_client.py` knows `specs` exists (ADR-2, ADR-6).
 
 ## Glossary
 
@@ -121,7 +121,7 @@ Images are in GHCR: `ghcr.io/kaspersen-will/maison-grader-specs` and `-samples`,
 
 ### How a deploy works
 
-I'm the only contributor, so I commit straight to `main`. Every push to `main` runs `.github/workflows/cd.yml`, and nothing deploys unless CI passes on that commit:
+Changes reach `main` only through pull requests from branches, so CI has already run on the branch before anything is merged. Merging runs `.github/workflows/cd.yml`, which runs CI again on the merged commit and deploys only if it passes:
 
 1. CI runs on the merged commit (`workflow_call`) and, because this is `main`, pushes both images tagged with the commit SHA.
 2. Only if CI passed, the deploy job signs in to Azure as `wnklavold-ieu2024-github` over OIDC: no Azure password is stored anywhere.
@@ -259,7 +259,7 @@ gh variable set UI_STORAGE     -R "$GH_REPO" -b "$UI_STORAGE"
 gh variable set SQL_SERVER     -R "$GH_REPO" -b "$SQL"
 ```
 
-**8. First deploy.** Push to `main`. If the deploy job fails with "Authentication failed when pulling container image", the new GHCR packages are private: make `maison-grader-specs` and `maison-grader-samples` public (GitHub → Packages → Package settings → Change visibility), then re-run the failed job.
+**8. First deploy.** Merge a pull request into `main`. If the deploy job fails with "Authentication failed when pulling container image", the new GHCR packages are private: make `maison-grader-specs` and `maison-grader-samples` public (GitHub → Packages → Package settings → Change visibility), then re-run the failed job.
 
 **9. Read access for the professors.** The subscription is in my personal directory, which doesn't know IE accounts, so each professor is invited as a guest first (they get an email and must accept it), then given Reader on the resource group.
 
