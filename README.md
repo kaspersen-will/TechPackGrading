@@ -296,3 +296,5 @@ az containerapp logs show -n wnklavold-ieu2024-specs -g rg-wnklavold-ieu2024 --t
 
 - [`ADR.md`](ADR.md): architecture decision records
 - [`AI_USAGE.md`](AI_USAGE.md): log of AI assistance used in this project
+- [`docs/report.pdf`](docs/report.pdf): Assignment 2 report (source: [`docs/report.md`](docs/report.md)), with the diagrams and evidence
+- [`docs/evidence/`](docs/evidence/): migration 003 before and after on Azure, its startup log, and the partial-failure transcript
