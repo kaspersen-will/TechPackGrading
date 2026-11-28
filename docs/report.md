@@ -1,6 +1,6 @@
 # Maison Grader: Assignment 2 report
 
-Student: wnklavold.ieu2024 · Repository: https://github.com/kaspersen-will/TechPackGrading
+Student: wnklavold.ieu2024 · Repository: https://github.com/kaspersen-will/TechPackGrading  
 Live URL: https://wnklavoldieu2024ui.z1.web.core.windows.net
 
 Maison Grader keeps the measurement specs of a small fashion label's garments (specs and grading) and checks factory samples against them (sample fit review). Assignment 1 built it as one Flask app. Assignment 2 splits it into two services along the ADR-2 seam, runs it with Docker Compose, and deploys it to Azure from GitHub Actions.
@@ -25,7 +25,7 @@ flowchart LR
 ### After: two services, two databases, a static UI
 
 ```mermaid
-flowchart LR
+flowchart TB
   UI[Static UI, ui/<br/>index.html, app.js, config.js] -->|HTTPS + CORS| SPECS
   UI -->|HTTPS + CORS| SAMPLES
   subgraph S1[specs service, Flask + gunicorn]
@@ -46,30 +46,30 @@ The seam did not move (ADR-6). Only the graded spec for one style and size cross
 ## 2. Deployment
 
 ```mermaid
-flowchart LR
-  DEV[Branch push / pull request] --> CI[GitHub Actions ci.yml<br/>validate · ruff · pytest ≥70% · docker build]
-  MAIN[Merge to main] --> CD[cd.yml: calls ci.yml, then deploy job]
-  CD -->|push image:SHA| GHCR[(GHCR<br/>ghcr.io/kaspersen-will/maison-grader-specs<br/>…/maison-grader-samples)]
-  CD -->|OIDC as managed identity<br/>wnklavold-ieu2024-github| AZ
-  subgraph AZ[Azure: resource group rg-wnklavold-ieu2024]
-    subgraph ENV[Container Apps environment wnklavold-ieu2024-env, Consumption, Norway East]
-      CA1[wnklavold-ieu2024-specs<br/>0–1 replicas]
-      CA2[wnklavold-ieu2024-samples<br/>0–1 replicas]
+flowchart TB
+  subgraph GH[GitHub: kaspersen-will/TechPackGrading]
+    PR[Branch push / pull request] --> CI[ci.yml: validate system.yaml and OpenAPI · ruff ·<br/>pytest, coverage ≥70% · docker build]
+    MERGE[Merge to main] --> CD[cd.yml: runs ci.yml on the merged commit,<br/>then the deploy job only if it passed]
+  end
+  CD -->|push image tagged with the SHA| GHCR[(GHCR: ghcr.io/kaspersen-will/<br/>maison-grader-specs, maison-grader-samples)]
+  CD -->|"OIDC as managed identity wnklavold-ieu2024-github:<br/>set image, secret and env vars · upload ui/ + config.js ·<br/>GET /health until 200 with this SHA"| AZ
+  subgraph AZ[Azure resource group rg-wnklavold-ieu2024]
+    WEB[Storage static website wnklavoldieu2024ui<br/>the public URL]
+    subgraph ENV[Container Apps environment wnklavold-ieu2024-env · Consumption · Norway East]
+      CA1[Container App wnklavold-ieu2024-specs<br/>0–1 replicas]
+      CA2[Container App wnklavold-ieu2024-samples<br/>0–1 replicas]
     end
-    subgraph SQL[SQL server wnklavold-ieu2024-sql-be, Belgium Central]
+    subgraph SQL[SQL server wnklavold-ieu2024-sql-be · Belgium Central]
       DB1[(wnklavold-ieu2024-specs-db<br/>serverless 0.5–1 vCore, 2 GB)]
       DB2[(wnklavold-ieu2024-samples-db<br/>serverless 0.5–1 vCore, 2 GB)]
     end
-    WEB[Storage static website wnklavoldieu2024ui<br/>the public URL]
-    LA[Log Analytics workspace]
+    LA[Log Analytics workspace: stdout of both apps]
   end
-  GHCR -->|pulled by SHA tag| CA1 & CA2
-  CD -->|config.js + ui/ upload| WEB
+  GHCR -->|pulled by SHA tag| ENV
+  CA2 -->|SPECS_URL| CA1
   CA1 --> DB1
   CA2 --> DB2
-  CA2 -->|SPECS_URL| CA1
-  CA1 & CA2 -. stdout logs .-> LA
-  CD -->|GET /health until 200 with this SHA, ≤6 min each| CA1 & CA2
+  ENV -.-> LA
 ```
 
 Every resource is billed per use: the Container Apps per second while a replica runs, the databases per vCore-second while resumed (auto-pause after 60 minutes, the shortest Azure allows for this tier) plus storage, and the storage website and logs per GB (ADR-8). The deployment uses my own Azure for Students subscription rather than the class subscription, and the UI is a Storage static website, which is what the course's `system.schema.json` expects. ADR-8 records both, and why the SQL server is in Belgium Central and named `-sql-be`.
@@ -189,4 +189,8 @@ The failure is fast here because the `specs` hostname no longer resolves. When `
 
 ## 7. AI disclosure
 
-TODO: paste the syllabus AI-disclosure statement used in Assignment 1. Every AI-assisted change, including the Dockerfiles, compose file, workflows and migrations, is logged in `AI_USAGE.md` with what I changed and an explanation in my own words.
+I acknowledge the use of Claude (Anthropic), through Claude Code, to split the monolith into two services, port both stores to SQL Server with numbered migrations and a migration runner, write the Dockerfiles, the compose file, `db/init.sql`, the OpenAPI documents and `system.yaml`, write the CI and CD workflows, find the cause of the failed first deploy, capture the evidence on Azure and locally, review the repository against the brief, and draft ADR wording and this report.
+
+The prompts used include requests to build each planned step with its tests (for example "samples calls specs over HTTP with a timeout and answers 503 when specs is down", "a Dockerfile per service and both services in compose", "CD that deploys main to Azure Container Apps"), requests to check the ADRs and the deployment against the code and the brief, and "draft the report".
+
+The output was used to build, deploy and document the system. I made the design decisions, often after weighing options the AI laid out: keeping the ADR-2 seam, failing the cross-seam flow with a 503 rather than caching a spec, our own migration runner instead of Alembic, a managed identity over OIDC instead of a stored secret, staying on serverless databases when Claude suggested Basic ones, and going back to pull requests when the brief check showed I had dropped them. Each decision is in `ADR.md`, and each interaction, including the infrastructure files and what I modified or rejected, is in `AI_USAGE.md`.
