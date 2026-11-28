@@ -1,0 +1,62 @@
+-- Partial failure: docker compose stack (commit 9e44e00), captured 2026-11-28T20:28:36Z
+-- samples is published on 127.0.0.1:18001 for this capture because another local project held 8001;
+-- inside compose it is unchanged (samples:8001, SPECS_URL=http://specs:8000, SPECS_TIMEOUT_S=25).
+
+== 1. Both services up: recording a round crosses the seam and succeeds
+$ GET http://localhost:8000/styles/2/spec/M
+-> 200 in 0.03 s
+{"poms":[{"code":"CH","description":"Half chest","pom_id":2,"target_mm":540,"tolerance_mm":10}],"style_code":"PF-001"}
+
+$ POST http://localhost:18001/rounds  {"style_id": 2, "size": "M", "stage": "fit", "measured_mm": {"CH": 552}}
+-> 201 in 0.04 s
+{"id":1003}
+
+== 2. $ docker compose stop specs
+ Container maison-grader-specs-1 Stopping 
+ Container maison-grader-specs-1 Stopped 
+
+== 3. specs is down. samples still serves its own domain and reports its own health
+$ GET http://localhost:18001/health
+-> 200 in 0.02 s
+{"db":"ok","status":"ok","version":"dev"}
+
+$ GET http://localhost:18001/rounds
+-> 200 in 0.03 s
+[{"id":1003,"recorded_at":"2026-11-28T20:28:37Z","size_label":"M","stage":"fit","style_code":"PF-001","style_id":2,"summary":{"approved":false,"failed":1,"failed_codes":["CH"],"total":1}},{"id":1002,"recorded_at":"2026-11-28T20:28:27Z","size_label":"M","stage":"proto","style_code":"PF-001","style_id":2,"summary":{"approved":true,"failed":0,"failed_codes":[],"total":1}},{"id":2,"recorded_at":"2026-11-24T15:47:14Z","size_label":"M","stage":"proto","style_code":"111","style_id":1,"summary":{"approved":true,"failed":0,"failed_codes":[],"total":1}},{"id":1,"recorded_at":"2026-11-24T15:46:43Z","size_label":"M","stage":"proto","style_code":"111","style_id":1,"summary":{"approved":false,"failed":1,"failed_codes":["111A"],"total":1}}]
+
+$ GET http://localhost:18001/rounds/1002
+-> 200 in 0.02 s
+{"measurements":[{"description":"Half chest","deviation_mm":5,"measured_mm":545,"passes":true,"pom_code":"CH","round_id":1002,"target_mm":540,"tolerance_mm":10}],"round":{"id":1002,"recorded_at":"2026-11-28T20:28:27Z","size_label":"M","stage":"proto","style_code":"PF-001","style_id":2},"summary":{"approved":true,"failed":0,"failed_codes":[],"total":1}}
+
+== 4. The cross-seam flow fails in a designed way: 503 with a clear message, nothing saved
+$ POST http://localhost:18001/rounds  {"style_id": 2, "size": "M", "stage": "pre-production", "measured_mm": {"CH": 541}}
+-> 503 in 0.21 s
+{"error":"The specs service is not responding, so this round can't be checked against its spec. Nothing was saved. Recorded rounds are unaffected; try again in a minute."}
+
+$ GET http://localhost:18001/rounds
+-> 200 in 0.03 s
+[{"id":1003,"recorded_at":"2026-11-28T20:28:37Z","size_label":"M","stage":"fit","style_code":"PF-001","style_id":2,"summary":{"approved":false,"failed":1,"failed_codes":["CH"],"total":1}},{"id":1002,"recorded_at":"2026-11-28T20:28:27Z","size_label":"M","stage":"proto","style_code":"PF-001","style_id":2,"summary":{"approved":true,"failed":0,"failed_codes":[],"total":1}},{"id":2,"recorded_at":"2026-11-24T15:47:14Z","size_label":"M","stage":"proto","style_code":"111","style_id":1,"summary":{"approved":true,"failed":0,"failed_codes":[],"total":1}},{"id":1,"recorded_at":"2026-11-24T15:46:43Z","size_label":"M","stage":"proto","style_code":"111","style_id":1,"summary":{"approved":false,"failed":1,"failed_codes":["111A"],"total":1}}]
+
+== 5. samples' request log while specs was down (docker compose logs samples)
+2026-11-28 20:28:27,224 INFO request POST /rounds 201 21.7ms
+2026-11-28 20:28:36,872 INFO request POST /rounds 201 30.7ms
+2026-11-28 20:28:37,412 INFO request GET /health 200 10.8ms
+2026-11-28 20:28:37,477 INFO request GET /rounds 200 20.0ms
+2026-11-28 20:28:37,530 INFO request GET /rounds/1002 200 12.0ms
+2026-11-28 20:28:37,773 WARNING app cross-seam call failed: specs did not answer: <urlopen error [Errno -2] Name or service not known>
+2026-11-28 20:28:37,773 INFO request POST /rounds 503 205.8ms
+2026-11-28 20:28:37,856 INFO request GET /rounds 200 17.2ms
+
+== 6. $ docker compose start specs, then the same round records again
+ Container maison-grader-mssql-1 Waiting 
+ Container maison-grader-mssql-1 Healthy 
+ Container maison-grader-db-init-1 Starting 
+ Container maison-grader-db-init-1 Started 
+ Container maison-grader-db-init-1 Waiting 
+ Container maison-grader-db-init-1 Exited 
+ Container maison-grader-specs-1 Starting 
+ Container maison-grader-specs-1 Started 
+$ POST http://localhost:18001/rounds  {"style_id": 2, "size": "M", "stage": "pre-production", "measured_mm": {"CH": 541}}
+-> 201 in 0.04 s
+{"id":1004}
+
